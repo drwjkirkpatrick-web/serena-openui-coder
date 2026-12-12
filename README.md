@@ -213,6 +213,33 @@ loop is ~80 lines of client (see [`examples/agent_loop.py`](examples/agent_loop.
 - No system prompt magic needed: a short "use the tools, stop when done" line is
   enough for the E4B QAT model to loop correctly.
 
+### Staged builds — the standing protocol (learned from a real failure, 2026-12-12)
+
+Asking E4B-QAT at ctx 8192 to write an entire game inside ONE
+`create_text_file` arguments-string failed deterministically: the call hit
+`finish=length` mid-JSON at 5,400 tokens (15.5 tok/s), llama-server logged
+`Failed to parse tool call arguments as JSON`
+(`json.exception.parse_error.101`), Serena created a **0-byte file** — and the
+next turn, which replays the 5,400-token assistant message, overflowed ctx and
+returned HTTP 500. Two compounding failure modes: truncation inside the
+tool-call JSON, then context overflow from replay.
+
+The driver (`scripts/run_quality_test.py`) now enforces the **staged-build
+protocol** (first standardized in `lfm3-serena-html-test`):
+1. Turn 1 creates a small working skeleton with named markers
+   (`/*__OBSTACLES__*/`, `/*__COLLECT__*/`, …).
+2. Every later turn swaps exactly ONE marker with one `replace_content` call —
+   never rewrites the whole file.
+3. If `prompt_tokens > 7300` (~0.89 × ctx 8192, measured context overflow from
+   replay), the driver compacts history: system + original prompt + a
+   compaction notice + the 3 most recent messages.
+
+Measured at ctx 8192 (`-c 8192`, q4_0 KV = 293 MB, weights 4.03 GB): llama-server
++ Serena hold ~6.6 GB used, leaving **~945 MB headroom** on the 8 GB board with
+GDM off — don't run OpenUI image generation in parallel during test builds.
+Generation: 15.5 tok/s at ctx 8192 vs 16.1 at 4096 (KV quantization makes the
+bigger window nearly free).
+
 ## Security notes
 
 - `--mcp-servers-config` force-limits CORS to localhost — good; keep it that way.
@@ -230,6 +257,9 @@ loop is ~80 lines of client (see [`examples/agent_loop.py`](examples/agent_loop.
 - `scripts/run_coder.sh` — launches llama-server + Serena for a project dir
 - `scripts/run_openui.sh` — launches OpenUI pointed at the local server
 - `examples/agent_loop.py` — the verified 3-turn local coder loop
+- `scripts/run_quality_test.py` — staged-build quality-test driver (skeleton +
+  markers, compaction guard, 10-component programmatic grader)
+- `prompts/SOC-XMAS-001.txt` — the 2,387-char Christmas action-game test prompt
 - `docs/setup.tex` / `docs/setup.pdf` — the same setup directions as a
   printable 4-page PDF (pdflatex; rebuild: `pdflatex docs/setup.tex` ×2)
 - `Project_state.md` — living state doc

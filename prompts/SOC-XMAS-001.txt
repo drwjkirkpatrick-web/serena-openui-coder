@@ -1,0 +1,20 @@
+Build a complete, playable 2D Christmas action game.
+
+TEST_NAME = "SOC-XMAS-001" - define it as a JS constant, put it in the <title> tag, and in a code comment.
+
+Deliverable: ONE self-contained file christmas_action.html - HTML + CSS + JavaScript inline; no external files, images, fonts, or CDNs; must run offline from file://.
+
+Game spec:
+1. Canvas 960x540, requestAnimationFrame game loop with delta-time seconds.
+2. Endless side-scrolling runner. Santa Claus (drawn from shapes only: red body, white beard, red hat with pompom, black belt) runs right automatically; the world scrolls with parallax: night sky + moon, three depths of falling snow, snowy hill layers, decorated Christmas trees as scenery.
+3. Controls: Left/Right or A/D nudge speed; Space = jump with gravity and double jump; S = slide under obstacles. Landing on a gift box smashes it.
+4. Obstacles: gingerbread men walkers (stomp by landing on top for +25) and falling icicles (avoid or slide under). Touching an obstacle sideways or from below costs one life; Santa flashes red and gets 1 second of invincibility.
+5. Collectibles: wrapped gifts +10, candy canes +5, rare floating stars +50. HUD shows score, distance in meters, and 3 lives; best score persists in localStorage under key "SOC-XMAS-001".
+6. Difficulty ramps every 30 seconds: scroll speed +10% and spawn rate up. Every 500 m a checkpoint banner "LEVEL n" appears with a decorated tree.
+7. Audio: tiny WebAudio oscillator blips for collect / hit / jump, but only if it stays under ~20 lines of code; otherwise skip audio.
+8. States: TITLE (press Enter), PLAYING, GAME OVER (press R or Enter to restart; show final score, distance, and best).
+9. Quality: named small functions, brief comments, no dead code, no console errors, no alert/confirm/prompt - all text drawn on the canvas. Code layout: constants at the top, update functions separate from draw functions, a single game state object.
+10. Snow particles recycle by wrapping around instead of allocating new arrays every frame. Collisions are axis-aligned boxes (x, y, w, h); no pixel-perfect checks needed.
+
+Method: use the Serena tools. Call create_text_file once with the COMPLETE game. Then read_file the first lines to verify it saved; if you notice a bug, fix it with replace_content. Finish with a summary of what you built in 5 lines or fewer.
+Prioritize a complete, bug-free core loop.
