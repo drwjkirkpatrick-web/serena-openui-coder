@@ -25,8 +25,8 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - [x] README staged-build failure doc: single-shot whole-file tool-call → finish=length mid-JSON → 0-byte artifact + replay-overflow 500 (reproduced)
 
 ### In Progress
-- [ ] SOC-XMAS-001 run 3 (model self-stages; staged protocol verified: turn 1 skeleton finish=tool_calls, 2,669 tok, 8,651 B artifact) — driver PID 18235, ≤14 turns / 40-min wall
-- [ ] SOC-XMAS fully-scaffolded run 4 prepared: scripts/run_scaffold_test.py — driver authors every step (7 exact micro-prompts, exact 6-marker anchors), programmatic review after EVERY step (node --check + markers + step-feature greps), ≤2 fix turns per step, 3-strike length giveup; reuses verify() from run_quality_test for the same 10-point grade
+- [ ] SOC-XMAS scaffolded run 4 LIVE: driver PID 18855 (scripts/run_scaffold_test.py, run dir run-scaffold/) — 7 driver-authored steps, per-step reviews + fix loop; wall 50 min
+- [ ] Run 3 (staged, model self-plans) aborted at 13 turns per user go — artifact checkpointed (run/staged-checkpoint.html) and graded **6.7/10** (node --check OK; enemies LOST to compaction-driven file rewrites at t6/t12; collectibles 0.3/1, theme 0.4/1)
 
 ### Not Started
 - [ ] Test ctx 12288 (KV 440 MB — compute-buffer fit is the question; headroom check first)

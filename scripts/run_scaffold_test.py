@@ -26,6 +26,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from run_quality_test import verify  # single source of truth for grading
 
 GAME = "christmas_action.html"
+REPLACE_CALL = ('exactly one serena_replace_content call, with EXACT parameters: '
+                'relative_path="christmas_action.html", needle="<the marker>", '
+                'repl="<the replacement code>", mode="literal" - needle, repl and '
+                'mode are the only parameter names (not old_string/content)')
 STEPS = [
     {"kind": "create", "marker": None,
      "text": "STEP 1/7 - SKELETON. create_text_file christmas_action.html: "
@@ -38,33 +42,37 @@ STEPS = [
              "/*__WORLD__*/ /*__PHYSICS__*/ /*__OBSTACLES__*/ /*__COLLECT__*/ "
              "/*__LEVELS__*/ /*__STATES__*/"},
     {"marker": "/*__WORLD__*/",
-     "text": "STEP 2/7. replace_content with old_string = the exact marker "
-             "/*__WORLD__*/ and content = parallax world code: night sky + "
-             "moon, three depths of recycled falling snow, two snowy hill "
-             "layers, decorated scenery trees; drawn each frame before the player."},
+     "text": "STEP 2/7 - WORLD. " + REPLACE_CALL.replace("<the marker>", "/*__WORLD__")
+             + " The replacement code draws the parallax world every frame: "
+             "night sky + moon, three depths of recycled falling snow, two "
+             "snowy hill layers, decorated scenery trees - drawn before the player."},
     {"marker": "/*__PHYSICS__*/",
-     "text": "STEP 3/7. replace_content, old_string = /*__PHYSICS__*: content = "
-             "Santa physics - gravity, Space jump with double jump, S slide "
-             "(smaller hitbox), Left/Right or A/D speed nudge, ground clamping."},
+     "text": "STEP 3/7 - PHYSICS. " + REPLACE_CALL.replace("<the marker>", "/*__PHYSICS__")
+             + " The replacement code holds Santa physics: gravity, Space jump "
+             "with double jump, S slide (smaller hitbox), Left/Right or A/D "
+             "speed nudge, ground clamping."},
     {"marker": "/*__OBSTACLES__*/",
-     "text": "STEP 4/7. replace_content, old_string = /*__OBSTACLES__*/: content = "
-             "obstacles - gingerbread men walkers (stomp by landing on top for "
-             "+25) and falling icicles; axis-aligned box collisions; side or "
-             "below hit costs one life, red flash, 1 s invincibility."},
+     "text": "STEP 4/7 - OBSTACLES. " + REPLACE_CALL.replace("<the marker>", "/*__OBSTACLES__")
+             + " The replacement code holds obstacles: gingerbread men walkers "
+             "(stomp by landing on top for +25) and falling icicles; axis-aligned "
+             "box collisions; side/below hit costs one life, red flash, 1 s "
+             "invincibility."},
     {"marker": "/*__COLLECT__*/",
-     "text": "STEP 5/7. replace_content, old_string = /*__COLLECT__*/: content = "
-             "collectibles - wrapped gifts +10, candy canes +5, rare stars +50; "
-             "add to score in the HUD; best score saved to localStorage key "
-             "\"SOC-XMAS-001\"."},
+     "text": "STEP 5/7 - COLLECTIBLES. " + REPLACE_CALL.replace("<the marker>", "/*__COLLECT__*/")
+             + " The replacement code holds collectibles: wrapped gifts +10, "
+             "candy canes +5, rare stars +50; they add to the HUD score; best "
+             "score saves to localStorage key \"SOC-XMAS-001\"."},
     {"marker": "/*__LEVELS__*/",
-     "text": "STEP 6/7. replace_content, old_string = /*__LEVELS__*/: content = "
-             "difficulty - every 30 s scroll speed +10% and spawn rate up; "
-             "every 500 m a \"LEVEL n\" banner with a decorated checkpoint tree."},
+     "text": "STEP 6/7 - LEVELS. " + REPLACE_CALL.replace("<the marker>", "/*__LEVELS__*/")
+             + " The replacement code holds difficulty: every 30 s scroll speed "
+             "+10% and spawn rate up; every 500 m a \"LEVEL n\" banner with a "
+             "decorated checkpoint tree."},
     {"marker": "/*__STATES__*/",
-     "text": "STEP 7/7. replace_content, old_string = /*__STATES__*/: content = "
-             "states - TITLE screen (press Enter; shows name, SOC-XMAS-001, "
-             "controls), PLAYING, GAME OVER (final score/distance/best; R or "
-             "Enter restarts). After this step NO markers may remain."},
+     "text": "STEP 7/7 - STATES. " + REPLACE_CALL.replace("<the marker>", "/*__STATES__*/")
+             + " The replacement code holds the state machine: TITLE screen "
+             "(press Enter; name, SOC-XMAS-001, controls), PLAYING, GAME OVER "
+             "(final score/distance/best; R or Enter restarts). After this step "
+             "NO markers may remain."},
 ]
 FEATURE_GREPS = [
     ["snow", "moon"], ["gravity", "slide"], ["gingerbread", "icicle"],
@@ -121,6 +129,15 @@ def review_file(ws, step_idx):
         out["markers_missing"] = miss
         if miss:
             out.setdefault("issues", []).append(f"markers missing: {miss}")
+    # marker steps: the ONLY real success signal is the marker GONE
+    if step_idx is not None and step_idx >= 1:
+        mk = STEPS[step_idx]["marker"]
+        out["marker_removed"] = (mk not in src)
+        if not out["marker_removed"]:
+            out.setdefault("issues", []).append(
+                f"FILE UNCHANGED for this step: {mk} still present - your "
+                f"replace_content did NOT apply; use params needle/repl/mode "
+                f"exactly as given in the STEP text")
     return out
 
 
@@ -133,6 +150,7 @@ def subprocess_run(node, args):
 def main():
     ws = pathlib.Path(sys.argv[1])
     cfg = json.load(open(sys.argv[2]))
+    start_step = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     run = ws / "run-scaffold"
     run.mkdir(parents=True, exist_ok=True)
     log_file = run / "scaffold_log.jsonl"
@@ -161,7 +179,16 @@ def main():
             "a review after each. Wait for each STEP message."}]
 
     wall_deadline = T0 + cfg["wall_seconds"]
+    api_fail_streak = 0
+    if start_step > 0:
+        log_ev(type="resume", start=start_step)
+        messages.append({"role": "user", "content":
+            f"[RESUME: christmas_action.html already exists with steps before "
+            f"STEP {start_step + 1}/7 already applied and reviewed. Continue "
+            f"with the next STEP message.]"})
     for step_idx, step in enumerate(STEPS):
+        if step_idx < start_step:
+            continue
         if time.time() > wall_deadline:
             log_ev(type="wall_stop", step=step_idx)
             break
@@ -177,9 +204,16 @@ def main():
                     "repeat_penalty": cfg["repeat_penalty"],
                     "max_tokens": cfg["max_tokens"]})
             except Exception as e:
-                log_ev(type="api_error", step=step_idx, error=str(e)[:200])
-                time.sleep(3)
+                api_fail_streak += 1
+                log_ev(type="api_error", step=step_idx, error=str(e)[:200],
+                       streak=api_fail_streak)
+                if api_fail_streak >= 3:
+                    log_ev(type="api_abort", step=step_idx,
+                           note="3 consecutive API failures - aborting run")
+                    break
+                time.sleep(min(60, 5 * api_fail_streak ** 2))
                 continue
+            api_fail_streak = 0
             usage = resp.get("usage", {})
             if usage.get("prompt_tokens", 0) > 7300 and len(messages) > 4:
                 messages = messages[:2] + [
@@ -229,7 +263,7 @@ def main():
                                  "tool_calls": [tc]})
                 messages.append({"role": "tool", "tool_call_id": tc["id"],
                                  "content": json.dumps(
-                                     {"result": ok[:900]})[:1000]})
+                                     {"result": ok[:2400]})[:2500]})
             if not executed:
                 # model answered without a tool call: re-ask this step
                 messages.append({"role": "assistant", "content":
@@ -242,29 +276,36 @@ def main():
                     break
                 continue
             # REVIEW at each step
-            rev = review_file(ws, step_idx if step["marker"] or step_idx == 0
+            rev = review_file(ws, step_idx if (step["marker"] or step_idx == 0)
                               else None)
-            ok = (rev.get("js_ok") and not rev.get("issues"))
+            anchor_ok = (rev.get("marker_removed") if step["marker"]
+                         else (rev.get("markers_missing") == []))
+            ok = (rev.get("js_ok") and anchor_ok and not rev.get("issues"))
             log_ev(type="review", step=step_idx, attempt=turns, ok=ok, **{
                 k: rev.get(k) for k in
                 ("file_bytes", "lines", "js_ok", "markers_left",
-                 "markers_missing", "greps", "issues") if k in rev})
-            if ok or (not step["marker"]) and rev.get("markers_missing") == []:
-                messages.append({"role": "user", "content":
-                    f"REVIEW PASSED for {step['text'][:40]}... file "
-                    f"{rev['file_bytes']}B/{rev['lines']} lines, JS syntax OK."
-                    + (f" Markers still open: {rev['markers_left']}."
-                       if rev.get("markers_left") else "")})
+                 "markers_missing", "marker_removed", "greps", "issues")
+                if k in rev})
+            if ok:
+                if step["marker"]:
+                    passmsg = (f"REVIEW PASSED - {step['marker']} removed; file "
+                               f"now {rev['lines']} lines, JS syntax OK."
+                               + (f" Open markers: {rev['markers_left']}."
+                                  if rev.get("markers_left") else ""))
+                else:
+                    passmsg = (f"REVIEW PASSED - skeleton valid (JS syntax OK), "
+                               f"{rev['file_bytes']}B.")
+                messages.append({"role": "user", "content": passmsg})
                 break
             if turns > FIX_MAX:
                 log_ev(type="review_giveup", step=step_idx, review=rev)
                 messages.append({"role": "user", "content":
-                    f"REVIEW FAILED after 2 fixes ({rev.get('issues')}). "
-                    f"Advancing anyway; next step still applies."})
+                    f"REVIEW FAILED after fixes ({rev.get('issues')}). "
+                    f"Advancing anyway."})
                 break
             messages.append({"role": "user", "content":
-                f"REVIEW FAILED: {rev.get('issues')}. Send a fix tool call now "
-                f"for the same step. " + step["text"][:90]})
+                f"REVIEW FAILED: {rev.get('issues')}. RE-SEND the same step, "
+                f"ONE tool call: {step['text']}"})
 
     rev = review_file(ws, len(STEPS) - 1)
     grade = verify(ws)
