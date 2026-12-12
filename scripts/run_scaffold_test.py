@@ -288,10 +288,26 @@ def main():
                                        "action": "marker replaced by harness",
                                        "bytes_delta": len(repl) - len(needle)}
                             else:
-                                out = {"error": f"needle appears {cnt}x and "
-                                        f"{len(own_line)}x on its own line "
-                                        f"(need exactly one) - the needle "
-                                        f"text must match ONE dedicated line"}
+                                # needle unmatched (bare marker duplicated by a
+                                # listing comment, or wrong needle text): fall
+                                # back to the LAST occurrence of this step's
+                                # own marker token - small models reliably fail
+                                # to reproduce exact needles (observed 7x)
+                                mk = STEPS[step_idx]["marker"] if step_idx is not None else None
+                                if mk and mk in src_f:
+                                    at = src_f.rfind(mk)
+                                    target.write_text(src_f[:at] + repl
+                                                      + src_f[at + len(mk):])
+                                    out = {"ok": True,
+                                           "action": "auto: replaced last "
+                                                     "occurrence of step marker",
+                                           "bytes_delta": len(repl) - len(mk)}
+                                else:
+                                    out = {"error": f"needle appears {cnt}x "
+                                            f"and {len(own_line)}x on its own "
+                                            f"line - no step marker left to "
+                                            f"stitch either; file may already "
+                                            f"be done"}
                         log_ev(type="harness_splice", step=step_idx,
                                tool=fname, out=out, repl_chars=len(repl or ""))
                     tool_out = out
