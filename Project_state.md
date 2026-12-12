@@ -13,6 +13,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 
 ## 2. Current Status
 ### Done
+- [x] Pushed to GitHub: drwjkirkpatrick-web/serena-openui-coder — 2 commits (ad9da7c stack, ed1635c README setup steps 0-9); push verified `git ls-remote origin main` == HEAD; topics: jetson/serena/mcp/llama-cpp/openui/local-llm; remote = SSH alias github.com-hermes
 - [x] Model choice grounded in 56-model Serena sweep (tiny-test-LLM, TTL-CLK-001): gemma-4-E4B-it-qat-UD-Q4_K_XL default (only full 10-turn agentic run); NeoHorse-1-4B documented as single-shot alternative
 - [x] llama-server hosting Serena via `--mcp-servers-config` (Cursor format) — verified: "MCP warmup: 'serena' discovered 29 tools"
 - [x] End-to-end 3-turn agent loop verified live: create_text_file → read_file → stop; countdown.py written correctly (~32 s wall)
@@ -20,7 +21,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - [x] README with full setup instructions + gotchas; scripts/run_coder.sh, scripts/run_openui.sh; examples/agent_loop.py (verified logic)
 
 ### In Progress
-- [ ] Push repo to GitHub (drwjkirkpatrick-web/serena-openui-coder) — BLOCKED on auth: gh token invalid, direct git@github.com SSH rejected; **push path ready via SSH alias `github.com-hermes`** (verified working 2026-12-12)
+- [ ] (none)
 
 ### Not Started
 - [ ] Raise ctx beyond 4096 (KV maths in README; test 8k–12k with GDM off)
@@ -40,7 +41,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - **Risk:** plain-QAT confusion — only `-qat-GGUF` repos (unsloth) carry the Q4_K_XL UD file.
 
 ## 5. Next Step (only ONE)
-> **Next:** Walker enters gh device code (413E-CA46 at github.com/login/device) → then: `gh repo create drwjkirkpatrick-web/serena-openui-coder --public --description "..."` (NO --push; alias setup) → `git remote set-url origin github.com-hermes:drwjkirkpatrick-web/serena-openui-coder.git` → `git push -u origin main` → verify `git ls-remote origin main` == HEAD.
+> **Next:** raise ctx beyond 4096 (KV maths in README; test 8k-12k with GDM off) — first candidate for the "Not Started" list above.
 
 ## 6. Environment & Tooling Notes
 - llama.cpp v1.1.1-dev at ~/llama.cpp/build/bin/llama-server (MCP flags verified)
@@ -52,6 +53,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 
 ## 7. Recent Session Log
 - 2026-12-12: created repo, verified llama-server+Serena MCP end-to-end (3-turn countdown demo), OpenUI cloned+grounded, README/scripts/example written
+- 2026-12-12: README full from-scratch CLI setup (steps 0-9) grounded in live installs; gh re-auth via device flow; repo created + pushed to drwjkirkpatrick-web/serena-openui-coder (verified read-back); topics set
 
 ## 8. References
 - Sweep data: ~/projects/tiny-test-LLM/ (leaderboard.md, manifest.json)
