@@ -1,0 +1,5 @@
+workspace/
+.serena/
+__pycache__/
+*.pyc
+.venv/

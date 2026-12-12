@@ -1,0 +1,8 @@
+{"mcpServers": {
+  "serena": {
+    "command": "/home/walker/.local/bin/serena",
+    "args": ["start-mcp-server",
+             "--project", "/path/to/target/project",
+             "--transport", "stdio"],
+    "timeout_ms": 60000}
+}}

@@ -1,0 +1,181 @@
+# Serena + OpenUI Local Coder
+
+**A fully local AI coder for the Jetson 8GB: [llama.cpp](https://github.com/ggml-org/llama.cpp) serving a small model, hosting [Serena](https://github.com/oraios/serena) as a native MCP tool server, and [OpenUI](https://github.com/wandb/openui) as the visual UI-generation front-end. No cloud API keys, no outbound calls.**
+
+Verified working end-to-end 2026-12-12 on Jetson Orin Nano 8GB
+(llama.cpp v1.1.1-dev, Serena 2.1.0, gemma-4-E4B-it-qat-UD-Q4_K_XL):
+a 3-turn agent loop — model requested `create_text_file` → llama-server executed it
+through the MCP bus → file written → model read it back and confirmed.
+~16 tok/s generation, ~32 s wall for the whole loop.
+
+## Why this stack
+
+| Piece | Role | Port |
+|---|---|---|
+| `llama-server` | serves the model (OpenAI-compatible API) **and hosts Serena's 29 tools via MCP**, executes tool calls server-side | `:8091` |
+| Serena | real code tools: `create_text_file`, `read_file`, `replace_content`, `search_for_pattern`, symbols, … | subprocess over stdio MCP |
+| OpenUI | browser UI: describe UI in English, watch it render live, convert HTML → React/Svelte | `:7878` |
+| Agent loop | thin client (`examples/agent_loop.py`) that chats and executes tools | — |
+
+## The model: what actually works for Serena tool calls
+
+Pick from measured behaviour, not marketing — a 56-model sweep (this machine,
+2026-12-12, identical task + Serena bridge, `tiny-test-LLM` repo, `TTL-CLK-001`)
+found only a handful of small models that can genuinely drive tools:
+
+| Model | Score /10 | Agentic behaviour | Notes |
+|---|---|---|---|
+| **gemma-4-E4B-it-qat-UD-Q4_K_XL** ← default here | 7.25 | **only model to sustain a full 10-turn / 10-tool-call Serena run** | 4.0 GB, QAT 4-bit (trains the quant in); the plain `Q4_K_M` of the same model scored **0.0** — buy the quant that was trained, not just converted |
+| NeoHorse-1-4B-Q4_K_M | 7.75 | highest score, but only 2 tool calls / 3 turns (mostly ignored tools) | 2.7 GB, f16 KV, ctx 16384 |
+| smallthinker-3b | 7.55 | 1 turn, 0 tools (one-shot answer) | 23 tok/s |
+
+**Default = gemma-4-E4B QAT**: sustained tool use is the trait that makes a coder,
+and it was the only model that showed it at length. Swap the alias flags for
+NeoHorse if you want the single-shot champion (it fits more context).
+
+GGUFs used here (already in `~/models/` on this machine):
+- `/home/walker/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` — from HF `unsloth/gemma-4-E4B-it-qat-GGUF`
+- `/home/walker/models/new-zoo/NeoHorse-1-4B-Q4_K_M.gguf`
+
+## Setup instructions
+
+Prereqs: llama.cpp v1.1+ built (`~/llama.cpp/build/bin/llama-server`), Serena 2.x
+(`pipx install serena` → `~/.local/bin/serena`), `jq`-free bash, the GGUF above.
+OpenUI is cloned at `~/projects/openui` (`gh repo clone wandb/openui`).
+
+### 1. Serena — check it
+
+```bash
+~/.local/bin/serena --version          # 2.1.0 verified
+~/.local/bin/serena start-mcp-server --help
+```
+
+Serena ships its own MCP server (`start-mcp-server`, transports:
+`stdio`/`sse`/`streamable-http`). llama.cpp spawns Serena as a **stdio** MCP
+subprocess — Cursor-compatible config format:
+
+```json
+{"mcpServers": {"serena": {
+  "command": "/home/walker/.local/bin/serena",
+  "args": ["start-mcp-server", "--project", "/path/to/your/project", "--transport", "stdio"],
+  "timeout_ms": 60000}}}
+```
+
+See [`config/serena.mcp.json`](config/serena.mcp.json). Only `--project` changes:
+point it at any repo you want the coder to work on.
+
+### 2. llama-server — launch with Serena attached
+
+```bash
+sudo systemctl stop gdm      # free the ~2 GB the desktop holds (restore: sudo systemctl start gdm)
+
+systemd-run --user --scope --unit=serena-coder \
+  ~/llama.cpp/build/bin/llama-server \
+  -m /home/walker/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf \
+  --alias gemma-4-E4B-qat \
+  --host 127.0.0.1 --port 8091 \
+  -ngl 999 -c 4096 -fa on -t 6 -b 512 -ub 512 \
+  -ctk q4_0 -ctv q4_0 \
+  --jinja --no-webui \
+  --mcp-servers-config /home/walker/projects/serena-openui-coder/config/serena.mcp.json
+```
+
+or just: `scripts/run_coder.sh [project-dir]`
+
+Verified on startup: `srv  start: MCP warmup: 'serena' discovered 29 tools`.
+
+**Flags that are load-bearing (discovered the hard way):**
+- **Never pass `--chat-template`.** Explicit template names + `--jinja` render a
+  3-token empty prompt in v1.1.1 — the model never sees your request. The GGUF's
+  embedded template is right for every arch tested.
+- `-ctk/-ctv q4_0` — Gemma-4 KV is big (35,840 B/token uncompressed); quantized KV
+  is what makes ctx 4096+ fit beside 4 GB weights on 8 GB. Need a bigger brain?
+  Memory maths: usable ctx ≈ (4.3 GB − weights) / 35,840 B → ~8–12k with the
+  desktop off. Raise `-c`, watch MemAvailable.
+- `systemd-run --user --scope` — Hermes-terminal backgrounds run in a ~5 GB
+  memcg cgroup that kills model loads mid-staging (`NvMapMemAllocInternalTagged
+  error 12`). The systemd scope escapes it.
+- `--alias` — this is the model id OpenUI and the agent use; keep it short.
+
+### 3. Smoke-test the coder (30 seconds)
+
+```bash
+python3 examples/agent_loop.py --project-dir /tmp/demo
+```
+
+Expect: `turn 1 … EXEC serena_create_text_file OK` → `turn 3 FINAL` → `countdown.py`
+exists. That is the whole local-coder loop, proven.
+
+### 4. OpenUI — wire it to the local model
+
+OpenUI talks to **any OpenAI-compatible endpoint**; point it at llama-server:
+
+```bash
+cd ~/projects/openui/backend
+uv sync --frozen --extra litellm        # or: pip install .
+source .venv/bin/activate
+OPENAI_API_KEY=xxx \
+OPENAI_BASE_URL=http://127.0.0.1:8091/v1 \
+python -m openui
+```
+
+- `OPENAI_API_KEY=xxx` — llama-server ignores it, but OpenUI requires it set
+  (grounded in `backend/openui/config.py`).
+- Model dropdown is populated by polling `OPENAI_BASE_URL` → you get
+  `gemma-4-E4B-qat` from the `--alias`.
+- or `scripts/run_openui.sh`.
+
+Now: browser → `http://localhost:7878` → describe a component → it renders live,
+generated by the local model. **Two products from one server**: OpenUI for
+interactive UI generation, the Serena agent loop for repository edits —
+both off the same `llama-server`.
+
+## How the agent loop works (the part OpenUI doesn't do)
+
+OpenUI generates single components; it does not edit your repo. The coder
+loop is ~80 lines of client (see [`examples/agent_loop.py`](examples/agent_loop.py)):
+
+1. `GET /tools` → llama-server lists the 29 MCP tools (incl. everything
+   `serena_*`) with OpenAI function schemas.
+2. `POST /v1/chat/completions` with `tools:` set → model answers with
+   structured `tool_calls` (finish_reason `tool_calls`).
+3. For each call: `POST /tools {"tool":"serena_create_text_file","params":{...}}`
+   → llama-server resolves it through its MCP transport → Serena does the work.
+4. Append `role:"tool"` result, loop until `finish_reason: stop`.
+
+**Gotchas we hit (all reproduced, then fixed):**
+- GET `/tools` entries use the key `tool` (not `name`) — schemas live under
+  `definition.function`. Passing the wrong key silently sent **no** tools and the
+  model improvised tool-call text in plain content that nothing executed.
+- Tool names are prefixed by server: `serena_create_text_file`. POST `/tools`
+  takes `{"tool": <full name>, "params": {...}}` with MCP arg names
+  (`relative_path`/`content`, not `file_path`/`text`).
+- Context budget: 29 full tool schemas will not fit alongside anything useful at
+  ctx 4096. Send a **subset** (2–4 tools), or raise `-c` per the KV maths above.
+- No system prompt magic needed: a short "use the tools, stop when done" line is
+  enough for the E4B QAT model to loop correctly.
+
+## Security notes
+
+- `--mcp-servers-config` force-limits CORS to localhost — good; keep it that way.
+- Serena's tools can write files **inside the project you pass to `--project`**.
+  Use throwaway project dirs for experiments; don't point `--project` at repos
+  with uncommitted work.
+- Everything binds `127.0.0.1`. Don't flip to `0.0.0.0` without understanding
+  `--allow-unauthenticated-tools`.
+- Memory (Hermes): web-brief policy is https-only; this stack is loopback-only
+  by design.
+
+## File map
+
+- `config/serena.mcp.json` — MCP server definition (edit `--project` arg)
+- `scripts/run_coder.sh` — launches llama-server + Serena for a project dir
+- `scripts/run_openui.sh` — launches OpenUI pointed at the local server
+- `examples/agent_loop.py` — the verified 3-turn local coder loop
+- `Project_state.md` — living state doc
+
+## Credits
+
+- Model choice from the `tiny-test-LLM` 56-model Serena benchmark (TTL-CLK-001)
+- llama.cpp MCP hosting: Cursor-compatible `--mcp-servers-config` (verified v1.1.1)
+- OpenUI by W&B — `git clone https://github.com/wandb/openui`
