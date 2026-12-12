@@ -37,17 +37,25 @@ GGUFs used here (already in `~/models/` on this machine):
 - `/home/walker/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf` — from HF `unsloth/gemma-4-E4B-it-qat-GGUF`
 - `/home/walker/models/new-zoo/NeoHorse-1-4B-Q4_K_M.gguf`
 
-## Setup instructions
+## Full command-line setup — every step, in order
 
-Prereqs: llama.cpp v1.1+ built (`~/llama.cpp/build/bin/llama-server`), Serena 2.x
-(`pipx install serena` → `~/.local/bin/serena`), `jq`-free bash, the GGUF above.
-OpenUI is cloned at `~/projects/openui` (`gh repo clone wandb/openui`).
+Copy-paste in this order. Lines marked `# ✓` are already done on this machine.
+Debian/Ubuntu syntax; adjust for other distros.
 
-### 1. Serena — check it
+**Step 0 — base tools (one-time):**
 
 ```bash
-~/.local/bin/serena --version          # 2.1.0 verified
-~/.local/bin/serena start-mcp-server --help
+sudo apt update && sudo apt install -y git build-essential cmake curl pipx
+pipx ensurepath && source ~/.bashrc                     # → ~/.local/bin on PATH
+pip install --user "huggingface_hub[cli]"               # provides the `hf` CLI
+curl -LsSf https://astral.sh/uv/install.sh | sh         # installs `uv`
+```
+
+**Step 1 — Serena, the MCP code-tool server:**
+
+```bash
+pipx install serena-agent                               # ✓ installed: v2.1.0
+~/.local/bin/serena --version                           # → 2.1.0
 ```
 
 Serena ships its own MCP server (`start-mcp-server`, transports:
@@ -64,7 +72,48 @@ subprocess — Cursor-compatible config format:
 See [`config/serena.mcp.json`](config/serena.mcp.json). Only `--project` changes:
 point it at any repo you want the coder to work on.
 
-### 2. llama-server — launch with Serena attached
+**Step 2 — llama.cpp, build `llama-server` (v1.1+ required for the MCP flags):**
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp          # ✓
+cmake -S ~/llama.cpp -B ~/llama.cpp/build -DGGML_CUDA=ON
+cmake --build ~/llama.cpp/build --target llama-server -j
+~/llama.cpp/build/bin/llama-server --version                         # v1.1.x verified
+```
+
+**Step 3 — model GGUF (verify the file lands; 4.2 GB):**
+
+```bash
+hf download unsloth/gemma-4-E4B-it-qat-GGUF \
+  --include "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf" --local-dir ~/models
+
+# resumable curl alternative:
+curl -sL -C - -o ~/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf \
+  https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/main/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+
+# load test (a corrupt file reports itself; desktop-held VRAM OOMs — stop GDM first):
+llama-cli -m ~/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf -p hi -n 2 -c 512 -ngl 99 -fa on -st
+
+# ✓ already on disk here: /home/walker/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+```
+
+**Step 4 — OpenUI, clone + install:**
+
+```bash
+gh repo clone wandb/openui ~/projects/openui                # ✓ (or: git clone https://github.com/wandb/openui)
+cd ~/projects/openui/backend && uv sync --frozen --extra litellm   # ✓ creates .venv
+```
+
+**Step 5 — point Serena at a target project (one path in one line):**
+
+```bash
+cd ~/projects/serena-openui-coder
+sed "s|/path/to/target/project|/home/you/some-project|" \
+  config/serena.mcp.json > /tmp/serena.mcp.json     # throwaway dir for tests
+# ✓ scripts/run_coder.sh does this sed automatically — no manual JSON edit needed
+```
+
+### 6. Launch the coder stack (llama-server hosting Serena)
 
 ```bash
 sudo systemctl stop gdm      # free the ~2 GB the desktop holds (restore: sudo systemctl start gdm)
@@ -82,7 +131,13 @@ systemd-run --user --scope --unit=serena-coder \
 
 or just: `scripts/run_coder.sh [project-dir]`
 
-Verified on startup: `srv  start: MCP warmup: 'serena' discovered 29 tools`.
+Verify the wiring ~10 s after launch:
+
+```bash
+curl -s http://127.0.0.1:8091/tools | head -c 300     # → 29 serena_* MCP tools
+```
+
+Verified on startup: `srv  start: MCP warmup: 'serena' discovered 29 tools`. ✓
 
 **Flags that are load-bearing (discovered the hard way):**
 - **Never pass `--chat-template`.** Explicit template names + `--jinja` render a
@@ -97,7 +152,7 @@ Verified on startup: `srv  start: MCP warmup: 'serena' discovered 29 tools`.
   error 12`). The systemd scope escapes it.
 - `--alias` — this is the model id OpenUI and the agent use; keep it short.
 
-### 3. Smoke-test the coder (30 seconds)
+### 7. Smoke-test the coder (30 seconds)
 
 ```bash
 python3 examples/agent_loop.py --project-dir /tmp/demo
@@ -106,24 +161,27 @@ python3 examples/agent_loop.py --project-dir /tmp/demo
 Expect: `turn 1 … EXEC serena_create_text_file OK` → `turn 3 FINAL` → `countdown.py`
 exists. That is the whole local-coder loop, proven.
 
-### 4. OpenUI — wire it to the local model
-
-OpenUI talks to **any OpenAI-compatible endpoint**; point it at llama-server:
+### 8. OpenUI — point it at the local model and run it
 
 ```bash
-cd ~/projects/openui/backend
-uv sync --frozen --extra litellm        # or: pip install .
-source .venv/bin/activate
-OPENAI_API_KEY=xxx \
-OPENAI_BASE_URL=http://127.0.0.1:8091/v1 \
-python -m openui
+~/projects/serena-openui-coder/scripts/run_openui.sh
+# or manually:
+export OPENAI_API_KEY=xxx \
+OPENAI_BASE_URL=http://127.0.0.1:8091/v1
+cd ~/projects/openui/backend && .venv/bin/python -m openui
 ```
 
 - `OPENAI_API_KEY=xxx` — llama-server ignores it, but OpenUI requires it set
   (grounded in `backend/openui/config.py`).
 - Model dropdown is populated by polling `OPENAI_BASE_URL` → you get
   `gemma-4-E4B-qat` from the `--alias`.
-- or `scripts/run_openui.sh`.
+
+### 9. Shutdown / cleanup
+
+```bash
+systemctl --user stop serena-coder.scope    # llama-server + its Serena subprocess die together
+sudo systemctl start gdm                    # desktop back
+```
 
 Now: browser → `http://localhost:7878` → describe a component → it renders live,
 generated by the local model. **Two products from one server**: OpenUI for

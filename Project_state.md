@@ -20,7 +20,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - [x] README with full setup instructions + gotchas; scripts/run_coder.sh, scripts/run_openui.sh; examples/agent_loop.py (verified logic)
 
 ### In Progress
-- [ ] Push repo to GitHub (drwjkirkpatrick-web/serena-openui-coder)
+- [ ] Push repo to GitHub (drwjkirkpatrick-web/serena-openui-coder) — BLOCKED on auth: gh token invalid, direct git@github.com SSH rejected; **push path ready via SSH alias `github.com-hermes`** (verified working 2026-12-12)
 
 ### Not Started
 - [ ] Raise ctx beyond 4096 (KV maths in README; test 8k–12k with GDM off)
@@ -40,7 +40,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - **Risk:** plain-QAT confusion — only `-qat-GGUF` repos (unsloth) carry the Q4_K_XL UD file.
 
 ## 5. Next Step (only ONE)
-> **Next:** push the repo to GitHub as drwjkirkpatrick-web/serena-openui-coder.
+> **Next:** Walker enters gh device code (413E-CA46 at github.com/login/device) → then: `gh repo create drwjkirkpatrick-web/serena-openui-coder --public --description "..."` (NO --push; alias setup) → `git remote set-url origin github.com-hermes:drwjkirkpatrick-web/serena-openui-coder.git` → `git push -u origin main` → verify `git ls-remote origin main` == HEAD.
 
 ## 6. Environment & Tooling Notes
 - llama.cpp v1.1.1-dev at ~/llama.cpp/build/bin/llama-server (MCP flags verified)
