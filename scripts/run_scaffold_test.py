@@ -15,6 +15,7 @@ Usage: python3 run_scaffold_test.py <workspace_dir> <cfg.json>
 Writes <workspace>/run-scaffold/scaffold_log.jsonl + grade.json. Stdlib only.
 """
 import json
+import os
 import pathlib
 import re
 import sys
@@ -151,6 +152,8 @@ def main():
     ws = pathlib.Path(sys.argv[1])
     cfg = json.load(open(sys.argv[2]))
     start_step = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+    only = (set(int(x) for x in sys.argv[4].split(","))
+            if len(sys.argv) > 4 else None)
     run = ws / "run-scaffold"
     run.mkdir(parents=True, exist_ok=True)
     log_file = run / "scaffold_log.jsonl"
@@ -171,7 +174,9 @@ def main():
             "You are a coder improving christmas_action.html step by step under "
             "a harness that reviews every step. Follow the current STEP exactly: "
             "one tool call per step, one marker at a time. Do not rewrite the "
-            "whole file. Do not jump ahead. When the last step passes review, "
+            "whole file. Do not jump ahead. The harness executes your "
+            "serena_replace_content calls (HTML has no language server, so the "
+            "harness splices the marker). When the last step passes review, "
             "stop calling tools."},
         {"role": "user", "content":
             (ws / "PROMPT.txt").read_text().strip() +
@@ -187,7 +192,7 @@ def main():
             f"STEP {start_step + 1}/7 already applied and reviewed. Continue "
             f"with the next STEP message.]"})
     for step_idx, step in enumerate(STEPS):
-        if step_idx < start_step:
+        if step_idx < start_step or (only and step_idx not in only):
             continue
         if time.time() > wall_deadline:
             log_ev(type="wall_stop", step=step_idx)
@@ -246,6 +251,58 @@ def main():
                     args = json.loads(tc["function"]["arguments"])
                 except (json.JSONDecodeError, TypeError):
                     args = {}
+                if "replace" in fname:
+                    # serena's replace_content is symbol-aware and needs a
+                    # language server - none exists for HTML (reproduced:
+                    # "ValueError: No language servers available"). The
+                    # harness performs the marker splice in-process; the
+                    # model only supplies small replacement code.
+                    rel = os.path.normpath(str(args.get("relative_path", GAME))).lstrip("/")
+                    target = (ws / rel).resolve()
+                    if os.path.commonpath([str(target), str(ws.resolve())]) != str(ws.resolve()):
+                        out = {"error": "path escapes workspace"}
+                    else:
+                        needle = (args.get("needle") or args.get("old_string")
+                                  or args.get("old_str") or args.get("pattern") or "")
+                        repl = (args.get("repl") or args.get("new_string")
+                                or args.get("new_str") or args.get("text") or "")
+                        if not needle:
+                            out = {"error": "empty needle"}
+                        else:
+                            src_f = target.read_text(errors="replace")
+                            lines = src_f.split("\n")
+                            own_line = [i for i, l in enumerate(lines)
+                                        if l.strip() == needle]
+                            cnt = src_f.count(needle)
+                            if len(own_line) == 1:
+                                # the marker lives on exactly one line by
+                                # itself - replace that whole line
+                                lines[own_line[0]] = repl.replace("\r\n", "\n")
+                                target.write_text("\n".join(lines))
+                                out = {"ok": True,
+                                       "action": "marker line replaced by harness",
+                                       "bytes_delta": len(repl) - len(needle)}
+                            elif cnt == 1:
+                                target.write_text(src_f.replace(needle, repl, 1))
+                                out = {"ok": True,
+                                       "action": "marker replaced by harness",
+                                       "bytes_delta": len(repl) - len(needle)}
+                            else:
+                                out = {"error": f"needle appears {cnt}x and "
+                                        f"{len(own_line)}x on its own line "
+                                        f"(need exactly one) - the needle "
+                                        f"text must match ONE dedicated line"}
+                        log_ev(type="harness_splice", step=step_idx,
+                               tool=fname, out=out, repl_chars=len(repl or ""))
+                    tool_out = out
+                    executed = True
+                    messages.append({"role": "assistant", "content":
+                                     (msg.get("content") or "")[:600],
+                                     "tool_calls": [tc]})
+                    messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                     "content": json.dumps(
+                                         {"result": tool_out})[:2500]})
+                    continue
                 exec_name = fname if fname.startswith("serena_") else "serena_" + fname
                 if "create" in fname:
                     args = {"relative_path": args.get("file_path", args.get(
