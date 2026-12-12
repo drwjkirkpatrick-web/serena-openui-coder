@@ -25,7 +25,8 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - [x] README staged-build failure doc: single-shot whole-file tool-call → finish=length mid-JSON → 0-byte artifact + replay-overflow 500 (reproduced)
 
 ### In Progress
-- [ ] SOC-XMAS-001 quality test running (driver PID-attached, ≤14 turns / 40-min wall): E4B-QAT builds christmas_action.html in staged turns at ctx 8192
+- [ ] SOC-XMAS-001 run 3 (model self-stages; staged protocol verified: turn 1 skeleton finish=tool_calls, 2,669 tok, 8,651 B artifact) — driver PID 18235, ≤14 turns / 40-min wall
+- [ ] SOC-XMAS fully-scaffolded run 4 prepared: scripts/run_scaffold_test.py — driver authors every step (7 exact micro-prompts, exact 6-marker anchors), programmatic review after EVERY step (node --check + markers + step-feature greps), ≤2 fix turns per step, 3-strike length giveup; reuses verify() from run_quality_test for the same 10-point grade
 
 ### Not Started
 - [ ] Test ctx 12288 (KV 440 MB — compute-buffer fit is the question; headroom check first)

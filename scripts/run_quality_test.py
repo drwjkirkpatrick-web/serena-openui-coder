@@ -119,6 +119,26 @@ def main():
         tc_list = msg.get("tool_calls") or []
         fr = c.get("finish_reason")
         usage = resp.get("usage", {})
+        # truncation guard: a finish=length turn means the tool-call JSON is
+        # suspect (reproduced: empty artifact + context-overflow 500 on replay).
+        # Discard it entirely, never replay the giant args, nudge the model.
+        if fr == "length":
+            syn_id = f"disc{turns}"
+            messages.append({"role": "assistant", "content":
+                (msg.get("content") or "")[:400],
+                "tool_calls": [{"id": syn_id, "type": "function",
+                                "function": {"name": "create_text_file",
+                                             "arguments": "{}"}}]})
+            messages.append({"role": "tool", "tool_call_id": syn_id, "content":
+                "[your previous long output was TRUNCATED and discarded - nothing "
+                "was written. Never write the whole game in one call. Send ONE "
+                "small staged step: a skeleton with /*__MARKERS__*/, or a single "
+                "replace_content of one marker, under 200 lines.]"})
+            total_completion += 0
+            log_event(log_file, type="discard_truncated", turn=turns,
+                      prompt_tokens=usage.get("prompt_tokens", 0),
+                      completion_tokens=usage.get("completion_tokens", 0))
+            continue
         total_completion += usage.get("completion_tokens", 0)
         gen_tps = round(usage.get("completion_tokens", 0) /
                         max(0.1, time.time() - t_turn), 1)

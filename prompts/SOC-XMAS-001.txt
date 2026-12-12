@@ -16,5 +16,4 @@ Game spec:
 9. Quality: named small functions, brief comments, no dead code, no console errors, no alert/confirm/prompt - all text drawn on the canvas. Code layout: constants at the top, update functions separate from draw functions, a single game state object.
 10. Snow particles recycle by wrapping around instead of allocating new arrays every frame. Collisions are axis-aligned boxes (x, y, w, h); no pixel-perfect checks needed.
 
-Method: use the Serena tools. Call create_text_file once with the COMPLETE game. Then read_file the first lines to verify it saved; if you notice a bug, fix it with replace_content. Finish with a summary of what you built in 5 lines or fewer.
-Prioritize a complete, bug-free core loop.
+Method: staged build with the Serena tools. First create_text_file a SMALL working skeleton with markers like /*__OBSTACLES__*/. Then each turn: replace_content swaps ONE marker for finished code, until no markers remain. Never write the whole game in one call; keep each replace below ~200 lines.
