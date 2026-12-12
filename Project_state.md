@@ -13,6 +13,7 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 
 ## 2. Current Status
 ### Done
+- [x] docs/setup.tex + compiled docs/setup.pdf (4 pp., letter) — mirrored README steps 0-9, rendered via pdflatex TeX Live 2022; layout visually verified pp. 1+3 (tables, listings, no clipping)
 - [x] Pushed to GitHub: drwjkirkpatrick-web/serena-openui-coder — 2 commits (ad9da7c stack, ed1635c README setup steps 0-9); push verified `git ls-remote origin main` == HEAD; topics: jetson/serena/mcp/llama-cpp/openui/local-llm; remote = SSH alias github.com-hermes
 - [x] Model choice grounded in 56-model Serena sweep (tiny-test-LLM, TTL-CLK-001): gemma-4-E4B-it-qat-UD-Q4_K_XL default (only full 10-turn agentic run); NeoHorse-1-4B documented as single-shot alternative
 - [x] llama-server hosting Serena via `--mcp-servers-config` (Cursor format) — verified: "MCP warmup: 'serena' discovered 29 tools"

@@ -230,6 +230,8 @@ loop is ~80 lines of client (see [`examples/agent_loop.py`](examples/agent_loop.
 - `scripts/run_coder.sh` — launches llama-server + Serena for a project dir
 - `scripts/run_openui.sh` — launches OpenUI pointed at the local server
 - `examples/agent_loop.py` — the verified 3-turn local coder loop
+- `docs/setup.tex` / `docs/setup.pdf` — the same setup directions as a
+  printable 4-page PDF (pdflatex; rebuild: `pdflatex docs/setup.tex` ×2)
 - `Project_state.md` — living state doc
 
 ## Credits

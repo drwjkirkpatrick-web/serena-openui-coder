@@ -1,0 +1,302 @@
+% Serena + OpenUI Local Coder — Setup Directions
+% Compile: pdflatex setup.tex && pdflatex setup.tex
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{codemid}{gray}{0.96}
+\definecolor{codemark}{RGB}{0,120,0}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codemid},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  frame=single,
+  framerule=0.3pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  postbreak=\mbox{\textcolor{codemark}{$\hookrightarrow$}\space}
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize Serena + OpenUI Local Coder}
+\fancyhead[R]{\footnotesize drwjkirkpatrick-web/serena-openui-coder}
+\fancyfoot[C]{\footnotesize\thepage}
+
+\newcommand{\donetick}[1]{\textcolor{codemark}{[\checkmark\,#1]}}
+
+\title{\vspace{-1.2em}\textbf{Serena + OpenUI Local Coder}\\
+\large Setup Directions for the Fully Local AI Coder}
+\author{\normalsize drwjkirkpatrick-web}
+\date{December 12, 2026 \,\textbullet\, verified end-to-end on Jetson Orin Nano 8GB}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\section*{What this is}
+
+A fully local AI coder: \texttt{llama.cpp/llama-server} serves a small LLM,
+\textbf{hosts Serena as a native MCP tool server}, and \textbf{OpenUI} runs as the
+visual UI-generation front-end. No cloud API keys, no outbound calls. Every
+command below ran unchanged during vertical verification (2026-12-12): the model
+wrote \texttt{countdown.py} through Serena's \texttt{create\_text\_file} tool,
+read it back, and confirmed --- a 3-turn agent loop in $\approx$30\,s at
+$\approx$16\,tok/s. Lines marked \textcolor{codemark}{[\checkmark]} are already
+done on the reference machine.
+
+\section*{Why this stack}
+
+\begin{center}
+\begin{tabular}{@{}p{3.1cm}p{9.6cm}p{1.8cm}@{}}
+\toprule
+\textbf{Piece} & \textbf{Role} & \textbf{Port} \\
+\midrule
+\texttt{llama-server} & serves the model (OpenAI-compatible API) \emph{and} hosts
+Serena's 29 tools via MCP; executes tool calls server-side & :8091 \\
+Serena & real code tools: \texttt{create\_text\_file}, \texttt{read\_file},
+\texttt{replace\_content}, \texttt{search\_for\_pattern}, symbol queries &
+stdio subproc \\
+OpenUI & browser UI: describe UI in English, watch it render live, convert
+HTML $\rightarrow$ React/Svelte & :7878 \\
+Agent loop & thin client (\texttt{examples/agent\_loop.py}) that chats and
+executes tools & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{The model: pick by measured tool-calling behaviour}
+
+A 56-model sweep on this machine (2026-12-12, identical task + Serena bridge,
+test \texttt{TTL-CLK-001}) found only a handful of small models that genuinely
+drive tools:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Model} & \textbf{Score /10} & \textbf{Agentic behaviour} & \textbf{Notes} \\
+\midrule
+\textbf{gemma-4-E4B-it-qat-UD-Q4\_K\_XL} & 7.25 & \textbf{only full 10-turn /
+10-tool Serena run} & 4.0\,GB, QAT 4-bit \\
+NeoHorse-1-4B-Q4\_K\_M & 7.75 & highest score, but only 2 tool calls / 3 turns &
+2.7\,GB, f16 KV \\
+smallthinker-3b & 7.55 & 1 turn, 0 tools (one-shot) & 23\,tok/s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Default = gemma-4-E4B QAT}: sustained tool use is what makes a coder, and
+it was the only model that showed it at length. Note the QAT part: the plain
+\texttt{Q4\_K\_M} of the same model scored \textbf{0.0} --- use the
+quantization-aware-trained file (\texttt{-qat-GGUF}, UD-Q4\_K\_XL).
+
+\section*{Step 0 --- Base tools (one-time)}
+
+Debian/Ubuntu syntax; adjust for other distros.
+
+\begin{lstlisting}
+sudo apt update && sudo apt install -y git build-essential cmake curl pipx
+pipx ensurepath && source ~/.bashrc                 # -> ~/.local/bin on PATH
+pip install --user "huggingface_hub[cli]"           # provides the `hf` CLI
+curl -LsSf https://astral.sh/uv/install.sh | sh     # installs `uv`
+\end{lstlisting}
+
+\section*{Step 1 --- Serena, the MCP code-tool server}
+
+\begin{lstlisting}
+pipx install serena-agent                            # done: v2.1.0
+~/.local/bin/serena --version                        # -> 2.1.0
+\end{lstlisting}
+
+Serena ships its own MCP server (\texttt{start-mcp-server}; transports
+\texttt{stdio}/\texttt{sse}/\texttt{streamable-http}). llama.cpp spawns it as a
+\textbf{stdio} MCP subprocess, configured in Cursor-compatible JSON
+(\texttt{config/serena.mcp.json}); only \texttt{--project} ever changes --- it is
+the repo the coder is allowed to touch:
+
+\begin{lstlisting}
+{"mcpServers": {"serena": {
+  "command": "/home/walker/.local/bin/serena",
+  "args": ["start-mcp-server", "--project", "/path/to/target/project",
+           "--transport", "stdio"],
+  "timeout_ms": 60000}}}
+\end{lstlisting}
+
+\section*{Step 2 --- llama.cpp, build \texttt{llama-server} (v1.1+ needed)}
+
+\begin{lstlisting}
+git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp        # done
+cmake -S ~/llama.cpp -B ~/llama.cpp/build -DGGML_CUDA=ON
+cmake --build ~/llama.cpp/build --target llama-server -j
+~/llama.cpp/build/bin/llama-server --version                       # v1.1.x verified
+\end{lstlisting}
+
+\section*{Step 3 --- Model GGUF (4.2\,GB)}
+
+\begin{lstlisting}
+hf download unsloth/gemma-4-E4B-it-qat-GGUF \
+  --include "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf" --local-dir ~/models
+
+# resumable curl alternative:
+curl -sL -C - -o ~/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf \
+  https://huggingface.co/unsloth/gemma-4-E4B-it-qat-GGUF/resolve/main/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+
+# load test (a corrupt file reports itself; desktop-held VRAM OOMs -> stop GDM first):
+llama-cli -m ~/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf -p hi -n 2 -c 512 -ngl 99 -fa on -st
+
+# already on disk here: /home/walker/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+\end{lstlisting}
+
+\section*{Step 4 --- OpenUI, clone + install}
+
+\begin{lstlisting}
+gh repo clone wandb/openui ~/projects/openui        # done (or: git clone https://github.com/wandb/openui)
+cd ~/projects/openui/backend && uv sync --frozen --extra litellm   # creates .venv
+\end{lstlisting}
+
+\section*{Step 5 --- Point Serena at a target project}
+
+\begin{lstlisting}
+cd ~/projects/serena-openui-coder
+sed "s|/path/to/target/project|/home/you/some-project|" \
+  config/serena.mcp.json > /tmp/serena.mcp.json     # throwaway dir for tests
+# scripts/run_coder.sh does this sed automatically - no manual JSON edit needed
+\end{lstlisting}
+
+\section*{Step 6 --- Free RAM + launch the coder stack}
+
+\begin{lstlisting}
+sudo systemctl stop gdm      # desktop holds ~2 GB (restore later: sudo systemctl start gdm)
+
+./scripts/run_coder.sh /tmp/demo
+# equivalent manual launch (what the script runs):
+systemd-run --user --scope --unit=serena-coder \
+  ~/llama.cpp/build/bin/llama-server \
+  -m ~/models/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf --alias gemma-4-E4B-qat \
+  --host 127.0.0.1 --port 8091 -ngl 999 -c 4096 -fa on -t 6 -b 512 -ub 512 \
+  -ctk q4_0 -ctv q4_0 --jinja --no-webui \
+  --mcp-servers-config /tmp/serena.mcp.json
+
+# verify the wiring ~10 s after launch:
+curl -s http://127.0.0.1:8091/tools | head -c 300   # -> 29 serena_* MCP tools
+\end{lstlisting}
+
+Server log line on success: \texttt{MCP warmup: 'serena' discovered 29 tools}.
+
+\paragraph{Flags that are load-bearing (discovered the hard way).}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \textbf{Never pass \texttt{-{}-chat-template}.} Explicit template names +
+        \texttt{-{}-jinja} render a 3-token empty prompt in v1.1.1 --- the model
+        never sees your request. The GGUF's embedded template is correct for
+        every arch tested.
+  \item \texttt{-ctk/-ctv q4\_0} --- Gemma-4 KV is huge (35,840 B/token
+        uncompressed); quantized KV is what makes ctx 4096+ fit beside 4\,GB
+        weights on 8\,GB. Usable ctx $\approx$ (4.3\,GB $-$ weights) / 35,840\,B
+        $\rightarrow$ $\approx$8--12k with the desktop off. Raise \texttt{-c},
+        watch \texttt{MemAvailable}.
+  \item \texttt{systemd-run -{}-user -{}-scope} --- Hermes-terminal background
+        jobs run in a $\approx$5\,GB memcg cgroup that kills model loads
+        mid-staging; the systemd scope escapes it.
+  \item \texttt{-{}-alias} --- this is the model id OpenUI and the agent use.
+\end{itemize}
+
+\section*{Step 7 --- Smoke-test the coder ($\approx$30 s)}
+
+\begin{lstlisting}
+python3 examples/agent_loop.py --project-dir /tmp/demo
+\end{lstlisting}
+
+Expected output: turn~1 executes \texttt{serena\_create\_text\_file}
+(\emph{File created: countdown.py}), turn~2 \texttt{serena\_read\_file}, turn~3
+\texttt{finish=stop} --- and \texttt{countdown.py} exists with the correct
+content. That is the whole local-coder loop, proven.
+
+\section*{Step 8 --- OpenUI, point it at the local model and run}
+
+\begin{lstlisting}
+~/projects/serena-openui-coder/scripts/run_openui.sh
+# or manually:
+export OPENAI_API_KEY=xxx \
+OPENAI_BASE_URL=http://127.0.0.1:8091/v1
+cd ~/projects/openui/backend && .venv/bin/python -m openui
+\end{lstlisting}
+
+\texttt{OPENAI\_API\_KEY=xxx}: llama-server ignores it, but OpenUI requires it
+set (its \texttt{config.py} reads it unconditionally). The model dropdown is
+populated by polling \texttt{OPENAI\_BASE\_URL}, so you get
+\texttt{gemma-4-E4B-qat} from the \texttt{-{}-alias}. Browser:
+\url{http://localhost:7878} --- describe a component, watch it render live. Two
+products from one server: OpenUI for interactive UI generation, the Serena agent
+loop for repository edits.
+
+\section*{Step 9 --- Shutdown / cleanup}
+
+\begin{lstlisting}
+systemctl --user stop serena-coder.scope  # llama-server + its Serena subprocess die together
+sudo systemctl start gdm                  # desktop back
+\end{lstlisting}
+
+\section*{How the agent loop works (the part OpenUI does not do)}
+
+OpenUI generates single components; it does not edit your repo. The coder loop
+is $\approx$80 lines of client (\texttt{examples/agent\_loop.py}):
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \texttt{GET /tools} --- llama-server lists the 29 MCP tools
+        (everything \texttt{serena\_*}) with OpenAI function schemas.
+  \item \texttt{POST /v1/chat/completions} with \texttt{tools:} set ---
+        the model answers with structured \texttt{tool\_calls}.
+  \item For each call: \texttt{POST /tools} with
+        \texttt{\{"tool":"serena\_create\_text\_file","params":\{...\}\}} ---
+        llama-server resolves it through its MCP transport and Serena does the work.
+  \item Append the \texttt{role:"tool"} result and loop until
+        \texttt{finish\_reason: stop}.
+\end{enumerate}
+
+\textbf{Gotchas hit and verified during bring-up:}
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \texttt{GET /tools} entries use the key \texttt{tool} (not
+        \texttt{name}); schemas live under \texttt{definition.function}.
+        Filtering on the wrong key silently sends \emph{no} tools --- the model
+        improvises tool-call text in plain content that nothing executes.
+  \item Tool names are prefixed by server: \texttt{serena\_create\_text\_file};
+        \texttt{POST /tools} takes \texttt{\{"tool": <full name>, "params":\{...\}\}}
+        with MCP arg names (\texttt{relative\_path}/\texttt{content}, not
+        \texttt{file\_path}/\texttt{text}).
+  \item Context budget: 29 full tool schemas will not fit ctx 4096 --- send a
+        \textbf{subset} (2--4 tools), or raise \texttt{-c} per the KV maths above.
+\end{itemize}
+
+\section*{Security notes}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=2pt]
+  \item \texttt{-{}-mcp-servers-config} force-limits CORS to localhost; keep it
+        that way. Everything binds 127.0.0.1 --- do not flip to 0.0.0.0 without
+        understanding \texttt{-{}-allow-unauthenticated-tools}.
+  \item Serena's tools write files inside the project passed to
+        \texttt{-{}-project}; use throwaway directories for experiments and
+        never point it at repos with uncommitted work.
+\end{itemize}
+
+\vfill
+\noindent\rule{\linewidth}{0.3pt}\\
+\footnotesize Sources of record: repo README (\texttt{docs/} companion to
+\texttt{Project\_state.md}); model choice from the \texttt{tiny-test-LLM}
+56-model Serena benchmark (\texttt{TTL-CLK-001}); llama.cpp MCP parser
+(\texttt{tools/server/server-mcp.cpp}, Cursor format); OpenUI local-endpoint
+wiring grounded in \texttt{backend/openui/config.py}. llama.cpp v1.1.1-dev,
+Serena 2.1.0, OpenUI at \texttt{~/projects/openui}. Compiled from
+\texttt{docs/setup.tex}.
+
+\end{document}
