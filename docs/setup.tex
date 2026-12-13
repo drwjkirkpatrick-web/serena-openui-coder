@@ -299,4 +299,53 @@ wiring grounded in \texttt{backend/openui/config.py}. llama.cpp v1.1.1-dev,
 Serena 2.1.0, OpenUI at \texttt{~/projects/openui}. Compiled from
 \texttt{docs/setup.tex}.
 
+\section{The scaffolded protocol --- verified results}
+
+Same 2{,}399-character prompt (SOC-XMAS-001), same model
+(gemma-4-E4B-it-qat-UD-Q4\_K\_XL), same server, same 10-point grader:
+
+\begin{itemize}
+  \item One-shot (one giant tool call): \textbf{0.2/10} --- truncation
+        mid-JSON, 0-byte artifact.
+  \item Model self-staging (markers, model plans its own sections):
+        \textbf{6.7/10} --- post-compaction rewrites regressed features.
+  \item \textbf{Driver-scaffolded with per-step reviews: \textbf{9.5/10}} ---
+        16{,}596~B artifact, \texttt{node -{}-check} clean, all six markers
+        resolved.
+\end{itemize}
+
+\subsection*{Why the scaffolded driver wins}
+\begin{itemize}
+  \item Seven exact steps, one marker each; \textbf{the harness splices marker
+        replacements itself}. Serena's \texttt{replace\_content} is
+        symbol-aware and requires a language server; none exists for HTML
+        (reproduced: \texttt{ValueError: No language servers available}).
+        Keeping model outputs small is what fixed the one-shot truncation
+        failure class entirely.
+  \item \textbf{Auto-marker-needle fallback}: models failed to reproduce
+        exact needle text 7$\times$ in a row; the harness then stitches the
+        step's own marker token at its last occurrence. After the fallback,
+        remaining sections landed on the model's first attempts.
+  \item A \textbf{programmatic review gate after every step}
+        (\texttt{node -{}-check}, anchor-removed check, feature greps) with
+        honest failure feedback and a $\le$2-turn fix loop.
+  \item Resume flags: \texttt{python3 scripts/run\_scaffold\_test.py}
+        \texttt{<ws> config/scaffold-cfg.json [start\_step] [only\_steps]}
+        (e.g.\ \texttt{1 1,6} = resume, only steps 2 and 7).
+\end{itemize}
+
+\subsection*{Canonical settings (2026-12-12)}
+\begin{itemize}
+  \item \texttt{config/run-llama-server.sh}: E4B-QAT UD-Q4\_K\_XL (4.22~GB),
+        ctx 8192, \texttt{-fa on}, \texttt{-ctk q4\_0 -ctv q4\_0} (293~MB KV),
+        \texttt{-{}-mcp-servers-config config/serena.mcp.json}, :8091 --- about
+        945~MB RAM headroom with GDM off; 15.5~tok/s.
+  \item \texttt{config/driver-base-cfg.json}: \texttt{max\_tokens} 3800
+        (worst-case staged turn stays under the 7300 compaction line),
+        temp 0.3, top\_p 0.9, top\_k 40, repeat\_penalty 1.1.
+  \item \texttt{config/scaffold-cfg.json}: same sampling, wall 3000~s.
+  \item OpenUI: point it at \texttt{http://127.0.0.1:8091/v1} (dummy
+        \texttt{OPENAI\_API\_KEY} to satisfy the client); it serves :7878.
+\end{itemize}
+
 \end{document}

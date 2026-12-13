@@ -259,10 +259,41 @@ bigger window nearly free).
 - `examples/agent_loop.py` — the verified 3-turn local coder loop
 - `scripts/run_quality_test.py` — staged-build quality-test driver (skeleton +
   markers, compaction guard, 10-component programmatic grader)
-- `prompts/SOC-XMAS-001.txt` — the 2,387-char Christmas action-game test prompt
+- `scripts/run_scaffold_test.py` — fully-scaffolded variant (7 driver-authored
+  steps, per-step reviews + fix loop, harness marker splices, resume flags)
+- `config/run-llama-server.sh` — the verified server launch (E4B-QAT,
+  ctx 8192, q4_0 KV, MCP Serena, :8091)
+- `config/driver-base-cfg.json` — staged driver sampling/settings
+- `config/scaffold-cfg.json` — scaffold driver sampling/settings
+- `prompts/SOC-XMAS-001.txt` — the 2,399-char Christmas action-game test prompt
 - `docs/setup.tex` / `docs/setup.pdf` — the same setup directions as a
   printable 4-page PDF (pdflatex; rebuild: `pdflatex docs/setup.tex` ×2)
 - `Project_state.md` — living state doc
+
+## Results: one-shot vs staged vs scaffolded (2026-12-12)
+
+Same 2,399-char prompt (`prompts/SOC-XMAS-001.txt`), same model, same server,
+same 10-point grader (`scripts/run_quality_test.py verify()`):
+
+| Protocol | Grade | What happened |
+|---|---|---|
+| One-shot (one giant tool call) | 0.2/10 | Truncation mid-JSON → 0-byte artifact |
+| Model self-staging (markers + own plan) | 6.7/10 | Post-compaction rewrites regressed features (enemies lost) |
+| **Driver-scaffolded + per-step reviews** | **9.5/10** | 16,596 B artifact, `node --check` clean, all markers resolved |
+
+- Driver: `scripts/run_scaffold_test.py` — 7 exact steps, one marker each.
+- **The harness splices marker replacements itself**: Serena's
+  `replace_content` is symbol-aware and needs a language server; none exists
+  for HTML (reproduced: `ValueError: No language servers available`) — so
+  model outputs stay small and serena's LSP-free `create_text_file` /
+  `read_file` carry the rest.
+- **Auto-marker-needle fallback**: after models failed to reproduce exact
+  needle text 7× in a row (a marker gets a listing-comment duplicate), the
+  harness stitches the step's own marker token at its last occurrence.
+- Resume flags: `python3 scripts/run_scaffold_test.py <ws> config/scaffold-cfg.json [start_step] [only 1,6]`
+- Per-step review gate (`node --check` + anchor-removed + feature greps) and
+  ≤2-turn fix loop are what bought the reliability; run logs land in
+  `<ws>/run-scaffold/`.
 
 ## Credits
 

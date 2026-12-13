@@ -1,0 +1,13 @@
+{
+  "workspace": "/home/walker/projects/serena-openui-coder/workspace/xmas-test-001",
+  "ctx": 8192,
+  "max_tokens": 3800,
+  "wall_seconds": 3000,
+  "temp": 0.3,
+  "top_p": 0.9,
+  "top_k": 40,
+  "repeat_penalty": 1.1,
+  "max_tool_result_chars": 1200,
+  "tool_suffixes": ["create_text_file", "read_file", "replace_content", "list_dir"],
+  "_usage": "python3 scripts/run_scaffold_test.py <workspace> config/scaffold-cfg.json [start_step] [only_steps e.g. 1,6]"
+}
