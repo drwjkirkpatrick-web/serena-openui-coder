@@ -52,7 +52,12 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - **Risk (mitigated):** long single-tool-call outputs truncate mid-JSON → staged-build protocol is the counter (enforced in run_quality_test.py).
 
 ## 5. Next Step (only ONE)
-> **Next:** collect the SOC-XMAS-001 result when the driver exits (grade.json + agent_log.jsonl), record score + per-component breakdown in README/state, and commit run artifacts (PROMPT.txt already tracked; workspace/ stays gitignored).
+> **Next:** PAUSED at user request mid-final-run. Resume = launch the already-
+> staged clean SOC-XMAS-001 run: llama-server on :8091 with
+> /tmp/serena-mcp-final.json (workspace xmas-final-001, `language_servers:
+> ["html"]` pre-set), driver `run_quality_test.py workspace/xmas-final-001
+> /tmp/xmas-final-cfg.json` (max_turns 20, salvage-args logging ON). All three
+> driver variants committed.
 
 ## 6. Environment & Tooling Notes
 - llama.cpp v1.1.1-dev at ~/llama.cpp/build/bin/llama-server (MCP flags verified)
@@ -67,6 +72,22 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - 2026-12-12: README full from-scratch CLI setup (steps 0-9) grounded in live installs; gh re-auth via device flow; repo created + pushed to drwjkirkpatrick-web/serena-openui-coder (verified read-back); topics set
 - 2026-12-12: setup directions PDF (docs/setup.pdf, 4 pp.) committed + pushed
 - 2026-12-12: quality test launched at ctx 8192: run 1 failed (single-shot whole-game tool-call JSON truncation → 0-byte artifact → replay-overflow 500); driver rewritten to staged-build protocol (skeleton + markers, compaction guard); OpenUI installed + verified serving :7878; run 2 in flight; findings mirrored into tiny-test-LLM + lfm3-serena-html-test READMEs
+- 2026-12-12 (SOC-XMAS-001 retry saga): original grade.json was 0.2/10 (500-kill).
+  Retry with error-body surfacing fix: pass 1 = 6.62/10 (one 5.5KB skeleton
+  create + 13 replace_content failures) — root cause was MY setup: workspace
+  registered empty → `language_servers: []` → replace_content hard-fails
+  ("No language servers available in the manager"). After setting
+  `language_servers: ["html"]` + server restart, continuation pass = **9.75/10**
+  (15.5KB, all 4 markers replaced, js_syntax 1.0). Repair pass (canvas-resize
+  runtime bug) DESTROYED the 9.75 file — replaced with a 3.4KB hollow stub
+  (literal \n sequences, template leak into <title>, gameState never
+  initialized) scoring 7.42 on content-pattern checks but runtime-dead; 9.75
+  build unrecoverable (args not logged then). Salvage insurance (log full
+  create/replace args) + max_turns 20 added to driver; clean final run staged
+  in workspace/xmas-final-001 but PAUSED before launch. Runtime-grading gap
+  identified: content-pattern grader cannot see a dead game (headless render +
+  canvas pixel sampling needed). Lessons → jetson-llm-launch
+  references/serena-agent-bridge.md.
 
 ## 8. References
 - Sweep data: ~/projects/tiny-test-LLM/ (leaderboard.md, manifest.json)

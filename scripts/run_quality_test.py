@@ -185,8 +185,20 @@ def main():
                     args["start_line"] = 1
             try:
                 out = req("POST", "/tools", {"tool": exec_name, "params": args}, timeout=120)
-                payload = {"status": "success", "out": json.dumps(out)[:cfg["max_tool_result_chars"]]}
-                log_event(log_file, type="tool", turn=turns, tool=exec_name, ok=True)
+                # MCP tool errors arrive in the 200 BODY as {"error": ...};
+                # without this check a failed edit looks like success.
+                if isinstance(out, dict) and "error" in out:
+                    payload = {"status": "error", "error": str(out["error"])[:600]}
+                    log_event(log_file, type="tool", turn=turns, tool=exec_name,
+                              ok=False, err=str(out["error"])[:300])
+                else:
+                    payload = {"status": "success", "out": json.dumps(out)[:cfg["max_tool_result_chars"]]}
+                    # salvage insurance: file-writing args contain the whole
+                    # artifact, so a later overwrite can be restored from the log
+                    args_head = json.dumps(args)[:20000] if any(
+                        s in exec_name for s in ("create_text_file", "replace_content")) else None
+                    log_event(log_file, type="tool", turn=turns, tool=exec_name, ok=True,
+                              args_head=args_head)
             except Exception as e:
                 payload = {"status": "error", "error": str(e)[:600]}
                 log_event(log_file, type="tool", turn=turns, tool=exec_name, ok=False, err=str(e)[:200])
