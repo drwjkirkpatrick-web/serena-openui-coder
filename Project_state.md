@@ -28,6 +28,10 @@ visual UI front-end. Deliverable = setup instructions + verified scripts.
 - [ ] SOC-XMAS scaffolded run 4 LIVE: driver PID 18855 (scripts/run_scaffold_test.py, run dir run-scaffold/) — 7 driver-authored steps, per-step reviews + fix loop; wall 50 min
 - [ ] Run 3 (staged, model self-plans) aborted at 13 turns per user go — artifact checkpointed (run/staged-checkpoint.html) and graded **6.7/10** (node --check OK; enemies LOST to compaction-driven file rewrites at t6/t12; collectibles 0.3/1, theme 0.4/1)
 
+### Completed
+- [x] SOC-XMAS scaffolded protocol COMPLETE: final **9.5/10** (attempt 7, PID 21894, resume {1,6} with auto-marker-needle splice) — markers_left=[], artifact `run/final-v1-9.5.html` (16,596 B / ~16.1K chars JS, node --check CLEAN); auto-fallback fired exactly 2x (world + states); archives: run-scaffold/grade-attempt{5,6,7}.json + scaffold_log-attempt{5,6,7}.jsonl
+- Ladder (same 2,399-char prompt, E4B-QAT, same 10-point grader): one-shot **0.2** → model self-staged **6.7** → driver-scaffolded **8.5** → syntax-repaired base + targeted retarget **9.5**. Remaining debt: enemies 0.5 (grep half-credit) — polish candidate, not structural.
+
 ### Not Started
 - [ ] Test ctx 12288 (KV 440 MB — compute-buffer fit is the question; headroom check first)
 - [ ] Optional: NeoHorse-1-4B profile (more ctx, f16 KV, 2.7 GB)
